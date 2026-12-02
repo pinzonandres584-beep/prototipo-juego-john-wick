@@ -1,0 +1,16 @@
+models/ICombatiente.js
+
+export class ICombatiente {
+  mover(dx, dy) {
+    throw new Error("Metodo mover() debe implementarse");
+  }
+
+  atacar() {
+    throw new Error("Metodo atacar() debe implementarse");
+  }
+
+  recibirDano(cantidad) {
+    throw new Error("Metodo recibirDano() debe implementarse");
+  }
+}
+
