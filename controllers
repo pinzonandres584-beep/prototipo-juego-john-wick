@@ -1,0 +1,251 @@
+controllers/MisionController.js
+
+export class MisionController {
+  constructor(jugador, altaMesa, estadoGlobal) {
+    this.jugador = jugador;
+    this.altaMesa = altaMesa;
+    this.estadoGlobal = estadoGlobal;
+  }
+
+  iniciarYCargarMision(numeroMision, enemigos) {
+    this.estadoGlobal.misionActual = numeroMision;
+    this.jugador.x = 90;
+    this.jugador.y = 320;
+    this.jugador.vy = 0;
+    const contrato = this.altaMesa.asignarContrato(this.jugador);
+    this.estadoGlobal.setMensaje(`Mision ${numeroMision} cargada. ${contrato}. Enemigos: ${enemigos.length}`);
+  }
+}
+
+----------------------------------
+controllers/CombateController.js
+
+import { Personaje } from "../models/Personaje.js";
+import { Arma } from "../models/Arma.js";
+
+export class CombateController {
+  constructor(jugador, altaMesa, estadoGlobal) {
+    this.jugador = jugador;
+    this.altaMesa = altaMesa;
+    this.estadoGlobal = estadoGlobal;
+    this.proyectiles = [];
+    this.tiempoSpawn = 0;
+    this.contadorEnemigos = 1;
+  }
+
+  dispararJugador() {
+    const bala = this.jugador.atacar();
+    if (!bala) {
+      this.estadoGlobal.setMensaje("Sin municion en cargador. Presiona R para recargar.");
+      return;
+    }
+    this.proyectiles.push(bala);
+  }
+
+  recargarArma() {
+    if (this.jugador.armaEquipada) {
+      this.jugador.armaEquipada.recargar();
+      this.estadoGlobal.setMensaje(`Cargador recargado (${this.jugador.armaEquipada.nombre}).`);
+    }
+  }
+
+  intentarTakedown(enemigos) {
+    for (let i = enemigos.length - 1; i >= 0; i--) {
+      if (this.jugador.realizarTakedown(enemigos[i])) {
+        enemigos.splice(i, 1);
+        this.estadoGlobal.enemigosEliminados += 1;
+        this.estadoGlobal.setMensaje("Takedown ejecutado: +2 monedas y municion recuperada.");
+        return;
+      }
+    }
+    this.estadoGlobal.setMensaje("Acercate mas a un enemigo (K) para ejecutar Takedown.");
+  }
+
+  generarEnemigoOleada(enemigos, sueloY, anchoCanvas) {
+    const desdeIzquierda = this.jugador.esExcomunicado && Math.random() < 0.45;
+    const xSpawn = desdeIzquierda ? 10 : anchoCanvas - 38;
+    const armaEnemigo = new Arma("Pistola Sicario", 10, 10, 300, 1);
+    const sicario = new Personaje(
+      100 + this.contadorEnemigos++,
+      `Cazarrecompensas ${this.contadorEnemigos}`,
+      xSpawn,
+      sueloY - 44,
+      armaEnemigo,
+      null
+    );
+    sicario.saludMax = 60;
+    sicario.saludActual = 60;
+    sicario.mirandoDerecha = desdeIzquierda;
+    enemigos.push(sicario);
+    this.estadoGlobal.setMensaje("¡Nuevos perseguidores entran al callejon!");
+  }
+
+  actualizar(dt, enemigos, sueloY = 364, anchoCanvas = 800) {
+    // Aparicion continua de perseguidores en el callejon
+    const intervalo = this.jugador.esExcomunicado ? 2.6 : 4.2;
+    const maximoEnPantalla = this.jugador.esExcomunicado ? 6 : 4;
+    this.tiempoSpawn += dt;
+
+    if (this.tiempoSpawn >= intervalo && enemigos.length < maximoEnPantalla) {
+      this.tiempoSpawn = 0;
+      this.generarEnemigoOleada(enemigos, sueloY, anchoCanvas);
+    }
+
+    // Movimiento e impacto de proyectiles
+    for (let i = this.proyectiles.length - 1; i >= 0; i--) {
+      const p = this.proyectiles[i];
+      const paso = 540 * dt;
+      p.x += paso * p.dir;
+      p.rangoRestante -= paso;
+
+      let impacto = false;
+      for (let j = enemigos.length - 1; j >= 0; j--) {
+        const e = enemigos[j];
+        if (p.x >= e.x && p.x <= e.x + e.ancho && p.y >= e.y && p.y <= e.y + e.alto) {
+          e.recibirDano(p.dano);
+          impacto = true;
+          if (e.saludActual <= 0) {
+            enemigos.splice(j, 1);
+            this.jugador.monedasOro += 1;
+            this.estadoGlobal.enemigosEliminados += 1;
+            this.estadoGlobal.setMensaje("Perseguidor neutralizado (+1 moneda).");
+          }
+          break;
+        }
+      }
+
+      if (impacto || p.rangoRestante <= 0) {
+        this.proyectiles.splice(i, 1);
+      }
+    }
+
+    // Persecucion en el callejon
+    for (const e of enemigos) {
+      const dx = this.jugador.x - e.x;
+      e.mirandoDerecha = dx >= 0;
+      if (Math.abs(dx) > 34) {
+        const velEnemigo = this.jugador.esExcomunicado ? 105 : 78;
+        e.x += Math.sign(dx) * velEnemigo * dt;
+      } else {
+        this.jugador.recibirDano(14 * dt);
+        if (this.altaMesa.desplegarCazarrecompensas()) {
+          this.jugador.recibirDano(8 * dt);
+        }
+      }
+    }
+  }
+}
+
+
+---------------------------------------------------------
+
+controllers/EconomiaController.js
+
+export class EconomiaController {
+  constructor(jugador, tiendaArmas, altaMesa, estadoGlobal) {
+    this.jugador = jugador;
+    this.tiendaArmas = tiendaArmas;
+    this.altaMesa = altaMesa;
+    this.estadoGlobal = estadoGlobal;
+  }
+
+  comprarArmaPorIndice(indice) {
+    const armas = this.tiendaArmas.mostrarArmas();
+    const arma = armas[indice];
+    if (!arma) return false;
+
+    const comprada = this.tiendaArmas.venderArma(arma, this.jugador);
+    if (comprada) {
+      this.estadoGlobal.setMensaje(`Compraste y equipaste: ${arma.nombre}.`);
+    } else {
+      this.estadoGlobal.setMensaje(`Monedas insuficientes para ${arma.nombre} (cuesta ${arma.precio}).`);
+    }
+    return comprada;
+  }
+
+  pagarFavorAltaMesa(costo = 3) {
+    if (this.jugador.monedasOro < costo) {
+      this.estadoGlobal.setMensaje(`Necesitas ${costo} monedas para pagar el favor a la Alta Mesa.`);
+      return false;
+    }
+    this.jugador.monedasOro -= costo;
+    this.altaMesa.recompensaCabeza = Math.max(0, this.altaMesa.recompensaCabeza - costo);
+    this.estadoGlobal.setMensaje("Favor pagado a la Alta Mesa.");
+    return true;
+  }
+}
+
+
+----------------------------------------------------------------
+
+controllers/RefugioController.js
+
+export class RefugioController {
+  constructor(jugador, hotelContinental, altaMesa, estadoGlobal) {
+    this.jugador = jugador;
+    this.hotelContinental = hotelContinental;
+    this.altaMesa = altaMesa;
+    this.estadoGlobal = estadoGlobal;
+  }
+
+  usarRefugioContinental() {
+    const sanado = this.hotelContinental.sanarPersonaje(this.jugador);
+    if (sanado) {
+      this.estadoGlobal.setMensaje(`Refugio en ${this.hotelContinental.nombre}: salud y energia restauradas.`);
+    } else {
+      this.estadoGlobal.setMensaje("¡Excomunicado! El Hotel Continental te niega refugio.");
+    }
+    return sanado;
+  }
+
+  activarHabilidadBerserker() {
+    const ok = this.jugador.activarBerserker();
+    if (ok) {
+      this.estadoGlobal.setMensaje("¡Modo Berserker activado!");
+    } else {
+      this.estadoGlobal.setMensaje("Habilidad no disponible (revisa cooldown o energia).");
+    }
+    return ok;
+  }
+
+  violarReglaContinental() {
+    this.jugador.violarReglaContinental(this.altaMesa);
+    this.estadoGlobal.setMensaje("¡Regla del Continental violada! Has sido declarado Excomunicado.");
+  }
+}
+
+---------------------------------------------------
+
+
+controllers/ProgresoController.js
+
+
+export class ProgresoController {
+  constructor(jugador, estadoGlobal, claveStorage = "jw_webgl_save_v1") {
+    this.jugador = jugador;
+    this.estadoGlobal = estadoGlobal;
+    this.claveStorage = claveStorage;
+  }
+
+  guardarProgreso() {
+    const serializado = this.jugador.guardarEstado();
+    localStorage.setItem(this.claveStorage, serializado);
+    this.estadoGlobal.setMensaje("Progreso guardado en almacenamiento local.");
+  }
+
+  cargarProgreso() {
+    const guardado = localStorage.getItem(this.claveStorage);
+    if (!guardado) {
+      this.estadoGlobal.setMensaje("No hay partida guardada.");
+      return false;
+    }
+    const ok = this.jugador.cargarEstado(guardado);
+    if (ok) {
+      this.estadoGlobal.setMensaje("Partida cargada correctamente.");
+    }
+    return ok;
+  }
+}
+
+
+
