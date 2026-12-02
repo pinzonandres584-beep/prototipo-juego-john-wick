@@ -14,3 +14,344 @@ export class ICombatiente {
   }
 }
 
+-----------------------------------------------------------------
+
+models/BaseOperaciones.js
+
+export class BaseOperaciones {
+  constructor(idBase, nombre, ciudad, esZonaNeutral = true) {
+    if (this.constructor === BaseOperaciones) {
+      throw new Error("BaseOperaciones es una clase abstracta");
+    }
+    this.idBase = idBase;
+    this.nombre = nombre;
+    this.ciudad = ciudad;
+    this.esZonaNeutral = esZonaNeutral;
+  }
+
+  otorgarRefugio(personaje) {
+    if (!this.esZonaNeutral || personaje.esExcomunicado) {
+      return false;
+    }
+    return true;
+  }
+
+  ofrecerServicios() {
+    return `Servicios disponibles en ${this.nombre} (${this.ciudad})`;
+  }
+}
+-----------------------------------------------------------------------
+
+models/Habilidad.js
+
+export class Habilidad {
+  constructor(nombre, cooldown, costoEnergia) {
+    if (this.constructor === Habilidad) {
+      throw new Error("Habilidad es una clase abstracta");
+    }
+    this.nombre = nombre;
+    this.cooldown = cooldown;
+    this.costoEnergia = costoEnergia;
+    this.tiempoRestante = 0;
+  }
+
+  estaDisponible(energiaActual) {
+    return this.tiempoRestante <= 0 && energiaActual >= this.costoEnergia;
+  }
+
+  activar(personaje) {
+    if (!this.estaDisponible(personaje.energiaActual)) {
+      return false;
+    }
+    personaje.energiaActual -= this.costoEnergia;
+    this.tiempoRestante = this.cooldown;
+    return true;
+  }
+
+  actualizarCooldown(dt) {
+    if (this.tiempoRestante > 0) {
+      this.tiempoRestante = Math.max(0, this.tiempoRestante - dt);
+    }
+  }
+}
+
+-----------------------
+
+models/Arma.js
+
+export class Arma {
+  constructor(nombre, danoBase, capacidadCargador, rango, precio = 2) {
+    this.nombre = nombre;
+    this.danoBase = danoBase;
+    this.capacidadCargador = capacidadCargador;
+    this.municionActual = capacidadCargador;
+    this.rango = rango;
+    this.precio = precio;
+  }
+
+  disparar() {
+    if (this.municionActual <= 0) {
+      return false;
+    }
+    this.municionActual -= 1;
+    return true;
+  }
+
+  recargar() {
+    this.municionActual = this.capacidadCargador;
+  }
+}
+
+-----------------
+
+models/ModoBerserker.js
+
+import { Habilidad } from "./Habilidad.js";
+
+export class ModoBerserker extends Habilidad {
+  constructor(multiplicadorDano = 2.0, duracionSegundos = 5.0, lifestealPorcentaje = 0.25) {
+    super("Modo Berserker", 8.0, 30);
+    this.multiplicadorDano = multiplicadorDano;
+    this.duracionSegundos = duracionSegundos;
+    this.lifestealPorcentaje = lifestealPorcentaje;
+    this.activoRestante = 0;
+  }
+
+  activar(personaje) {
+    const activada = super.activar(personaje);
+    if (!activada) {
+      return false;
+    }
+    this.activoRestante = this.duracionSegundos;
+    this.aumentarVelocidad(personaje);
+    this.regenerarSalud(personaje);
+    return true;
+  }
+
+  aumentarVelocidad(personaje) {
+    personaje.velocidad *= 1.35;
+  }
+
+  regenerarSalud(personaje) {
+    const curacion = Math.round(personaje.saludMax * 0.2);
+    personaje.saludActual = Math.min(personaje.saludMax, personaje.saludActual + curacion);
+  }
+
+  actualizarEfecto(dt, personaje, velocidadBase) {
+    this.actualizarCooldown(dt);
+    if (this.activoRestante > 0) {
+      this.activoRestante = Math.max(0, this.activoRestante - dt);
+      if (this.activoRestante === 0) {
+        personaje.velocidad = velocidadBase;
+      }
+    }
+  }
+}
+-----------------------------
+
+models/TiendaArmas.js
+
+
+export class TiendaArmas {
+  constructor(idTienda, nombre, inventario = []) {
+    this.idTienda = idTienda;
+    this.nombre = nombre;
+    this.inventario = inventario;
+  }
+
+  mostrarArmas() {
+    return this.inventario;
+  }
+
+  venderArma(arma, personaje) {
+    const indice = this.inventario.indexOf(arma);
+    if (indice === -1 || personaje.monedasOro < arma.precio) {
+      return false;
+    }
+    personaje.monedasOro -= arma.precio;
+    personaje.equiparArma(arma);
+    return true;
+  }
+}
+--------------------
+
+models/AltaMesa.js
+
+export class AltaMesa {
+  constructor(nivelExcomunion = 0, recompensaCabeza = 0) {
+    this.nivelExcomunion = nivelExcomunion;
+    this.recompensaCabeza = recompensaCabeza;
+  }
+
+  asignarContrato(personaje) {
+    this.recompensaCabeza += 5;
+    return `Contrato activo sobre objetivo de ${personaje.nombre}`;
+  }
+
+  declararExcomunicado(personaje) {
+    this.nivelExcomunion = Math.max(1, this.nivelExcomunion + 1);
+    this.recompensaCabeza += 15;
+    personaje.esExcomunicado = true;
+  }
+
+  desplegarCazarrecompensas() {
+    return this.nivelExcomunion > 0 || this.recompensaCabeza >= 10;
+  }
+}
+----------------------------
+
+models/HotelContinental.js
+
+
+import { BaseOperaciones } from "./BaseOperaciones.js";
+
+export class HotelContinental extends BaseOperaciones {
+  constructor(idBase, nombre, ciudad, gerente, tieneSommelier = true, tieneSastre = true) {
+    super(idBase, nombre, ciudad, true);
+    this.gerente = gerente;
+    this.tieneSommelier = tieneSommelier;
+    this.tieneSastre = tieneSastre;
+  }
+
+  sanarPersonaje(personaje) {
+    if (!this.otorgarRefugio(personaje)) {
+      return false;
+    }
+    personaje.saludActual = personaje.saludMax;
+    personaje.energiaActual = 100;
+    return true;
+  }
+}
+
+------------------------------
+
+
+models/Personaje.js
+
+import { ICombatiente } from "./ICombatiente.js";
+import { IPersistible } from "./IPersistible.js";
+
+export class Personaje extends ICombatiente {
+  constructor(id, nombre, x, y, armaInicial, habilidadInicial) {
+    super();
+    this.id = id;
+    this.nombre = nombre;
+    this.x = x;
+    this.y = y;
+    this.vy = 0;
+    this.ancho = 28;
+    this.alto = 44;
+    this.velocidad = 220;
+    this.mirandoDerecha = true;
+
+    this.saludMax = 100;
+    this.saludActual = 100;
+    this.energiaActual = 100;
+    this.nivel = 1;
+    this.monedasOro = 6;
+    this.esExcomunicado = false;
+
+    this.armaEquipada = armaInicial;
+    this.habilidad = habilidadInicial;
+  }
+
+  mover(dx, dy) {
+    this.x += dx;
+    this.y += dy;
+    if (dx > 0) this.mirandoDerecha = true;
+    if (dx < 0) this.mirandoDerecha = false;
+  }
+
+  atacar() {
+    if (!this.armaEquipada) return null;
+    const disparoExitoso = this.armaEquipada.disparar();
+    if (!disparoExitoso) return null;
+
+    const multiplicador =
+      this.habilidad && this.habilidad.activoRestante > 0
+        ? this.habilidad.multiplicadorDano
+        : 1;
+
+    return {
+      x: this.mirandoDerecha ? this.x + this.ancho : this.x - 12,
+      y: this.y + 18,
+      dir: this.mirandoDerecha ? 1 : -1,
+      dano: Math.round(this.armaEquipada.danoBase * multiplicador),
+      rangoRestante: this.armaEquipada.rango
+    };
+  }
+
+  recibirDano(cantidad) {
+    this.saludActual = Math.max(0, this.saludActual - cantidad);
+  }
+
+  usarHabilidad() {
+    if (!this.habilidad) return false;
+    return this.habilidad.activar(this);
+  }
+
+  equiparArma(arma) {
+    this.armaEquipada = arma;
+    this.armaEquipada.recargar();
+  }
+
+  activarBerserker() {
+    return this.usarHabilidad();
+  }
+
+  violarReglaContinental(altaMesa) {
+    this.esExcomunicado = true;
+    if (altaMesa) {
+      altaMesa.declararExcomunicado(this);
+    }
+  }
+
+  realizarTakedown(objetivo) {
+    const distancia = Math.hypot(objetivo.x - this.x, objetivo.y - this.y);
+    if (distancia <= 65 && objetivo.saludActual > 0) {
+      objetivo.recibirDano(objetivo.saludActual);
+      this.monedasOro += 2;
+      if (this.armaEquipada) {
+        this.armaEquipada.municionActual = Math.min(
+          this.armaEquipada.capacidadCargador,
+          this.armaEquipada.municionActual + 3
+        );
+      }
+      return true;
+    }
+    return false;
+  }
+
+  guardarEstado() {
+    return JSON.stringify({
+      id: this.id,
+      nombre: this.nombre,
+      x: this.x,
+      y: this.y,
+      saludActual: this.saludActual,
+      energiaActual: this.energiaActual,
+      nivel: this.nivel,
+      monedasOro: this.monedasOro,
+      esExcomunicado: this.esExcomunicado,
+      armaNombre: this.armaEquipada ? this.armaEquipada.nombre : null,
+      municionActual: this.armaEquipada ? this.armaEquipada.municionActual : 0
+    });
+  }
+
+  cargarEstado(datos) {
+    if (!datos) return false;
+    const estado = typeof datos === "string" ? JSON.parse(datos) : datos;
+    this.saludActual = estado.saludActual ?? this.saludMax;
+    this.energiaActual = estado.energiaActual ?? 100;
+    this.nivel = estado.nivel ?? 1;
+    this.monedasOro = estado.monedasOro ?? 0;
+    this.esExcomunicado = Boolean(estado.esExcomunicado);
+    if (this.armaEquipada && typeof estado.municionActual === "number") {
+      this.armaEquipada.municionActual = estado.municionActual;
+    }
+    return true;
+  }
+}
+
+Object.assign(Personaje.prototype, IPersistible.prototype);
+
