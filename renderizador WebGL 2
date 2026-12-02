@@ -1,0 +1,194 @@
+export class WebGLRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.gl = canvas.getContext("webgl2");
+    if (!this.gl) {
+      throw new Error("WebGL 2 no esta disponible en este navegador");
+    }
+    this.programa = this._crearPrograma();
+    this.bufferPosicion = this.gl.createBuffer();
+    this.locResolucion = this.gl.getUniformLocation(this.programa, "u_resolution");
+    this.locColor = this.gl.getUniformLocation(this.programa, "u_color");
+
+    // Gotas de lluvia para ambiente neo-noir del callejon
+    this.gotas = Array.from({ length: 75 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      velY: 360 + Math.random() * 220,
+      largo: 10 + Math.random() * 10
+    }));
+  }
+
+  _compilarShader(tipo, codigo) {
+    const gl = this.gl;
+    const shader = gl.createShader(tipo);
+    gl.shaderSource(shader, codigo);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(shader));
+    }
+    return shader;
+  }
+
+  _crearPrograma() {
+    const gl = this.gl;
+    const vsSource = `#version 300 es
+      in vec2 a_position;
+      uniform vec2 u_resolution;
+      void main() {
+        vec2 zeroToOne = a_position / u_resolution;
+        vec2 zeroToTwo = zeroToOne * 2.0;
+        vec2 clipSpace = zeroToTwo - 1.0;
+        gl_Position = vec4(clipSpace * vec2(1.0, -1.0), 0.0, 1.0);
+      }
+    `;
+
+    const fsSource = `#version 300 es
+      precision mediump float;
+      uniform vec4 u_color;
+      out vec4 outColor;
+      void main() {
+        outColor = u_color;
+      }
+    `;
+
+    const vs = this._compilarShader(gl.VERTEX_SHADER, vsSource);
+    const fs = this._compilarShader(gl.FRAGMENT_SHADER, fsSource);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    return prog;
+  }
+
+  dibujarRectangulo(x, y, ancho, alto, colorRgba) {
+    const gl = this.gl;
+    const x1 = x;
+    const y1 = y;
+    const x2 = x + ancho;
+    const y2 = y + alto;
+
+    const vertices = new Float32Array([
+      x1, y1,
+      x2, y1,
+      x1, y2,
+      x1, y2,
+      x2, y1,
+      x2, y2
+    ]);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufferPosicion);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+
+    const posLoc = gl.getAttribLocation(this.programa, "a_position");
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.uniform2f(this.locResolucion, this.canvas.width, this.canvas.height);
+    gl.uniform4fv(this.locColor, colorRgba);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  _dibujarFondoCallejon(sueloY, excomunicado) {
+    // Muros laterales y edificios del callejon
+    const edificios = [
+      { x: 0, y: 45, w: 170, h: sueloY - 45, color: [0.09, 0.11, 0.17, 1.0] },
+      { x: 185, y: 20, w: 210, h: sueloY - 20, color: [0.07, 0.09, 0.14, 1.0] },
+      { x: 410, y: 55, w: 190, h: sueloY - 55, color: [0.10, 0.11, 0.18, 1.0] },
+      { x: 615, y: 15, w: 185, h: sueloY - 15, color: [0.08, 0.10, 0.15, 1.0] }
+    ];
+
+    for (const b of edificios) {
+      this.dibujarRectangulo(b.x, b.y, b.w, b.h, b.color);
+      // Ventanas tenues
+      for (let wy = b.y + 24; wy < sueloY - 40; wy += 48) {
+        for (let wx = b.x + 22; wx < b.x + b.w - 30; wx += 44) {
+          this.dibujarRectangulo(wx, wy, 16, 22, [0.18, 0.22, 0.30, 1.0]);
+        }
+      }
+    }
+
+    // Letreros neon en el callejon (cambian a rojo si esta excomunicado)
+    const colorNeon = excomunicado ? [0.95, 0.15, 0.25, 1.0] : [0.12, 0.78, 0.92, 1.0];
+    this.dibujarRectangulo(135, 130, 12, 78, colorNeon);
+    this.dibujarRectangulo(580, 105, 14, 92, [0.92, 0.25, 0.45, 1.0]);
+
+    // Contenedor de basura / cobertura visual en el callejon
+    this.dibujarRectangulo(270, sueloY - 34, 58, 34, [0.14, 0.22, 0.20, 1.0]);
+    this.dibujarRectangulo(268, sueloY - 38, 62, 5, [0.22, 0.30, 0.28, 1.0]);
+
+    // Pavimento mojado y charcos con reflejo neon
+    this.dibujarRectangulo(0, sueloY, this.canvas.width, this.canvas.height - sueloY, [0.11, 0.12, 0.16, 1.0]);
+    this.dibujarRectangulo(115, sueloY + 12, 70, 6, [0.12, 0.55, 0.68, 0.8]);
+    this.dibujarRectangulo(550, sueloY + 18, 85, 6, [0.70, 0.20, 0.35, 0.8]);
+  }
+
+  _dibujarPersonajeDetallado(p, esJugador) {
+    const berserkerActivo = p.habilidad && p.habilidad.activoRestante > 0;
+
+    // Traje oscuro
+    const colorTraje = esJugador
+      ? berserkerActivo
+        ? [0.65, 0.10, 0.12, 1.0]
+        : [0.12, 0.13, 0.16, 1.0]
+      : [0.24, 0.12, 0.16, 1.0];
+
+    // Cuerpo
+    this.dibujarRectangulo(p.x + 4, p.y + 12, p.ancho - 8, p.alto - 12, colorTraje);
+    // Cabeza
+    this.dibujarRectangulo(p.x + 7, p.y, p.ancho - 14, 12, [0.85, 0.72, 0.62, 1.0]);
+    // Corbata / detalle neon
+    const colorDetalle = esJugador
+      ? p.esExcomunicado
+        ? [0.95, 0.55, 0.10, 1.0]
+        : [0.20, 0.85, 0.95, 1.0]
+      : [0.92, 0.20, 0.30, 1.0];
+    this.dibujarRectangulo(p.x + 12, p.y + 14, 4, 14, colorDetalle);
+
+    // Arma en mano segun direccion
+    const armaX = p.mirandoDerecha ? p.x + p.ancho - 4 : p.x - 10;
+    this.dibujarRectangulo(armaX, p.y + 18, 14, 5, [0.70, 0.74, 0.80, 1.0]);
+
+    // Barra de vida sobre enemigos
+    if (!esJugador) {
+      const ratio = Math.max(0, p.saludActual / p.saludMax);
+      this.dibujarRectangulo(p.x, p.y - 8, p.ancho, 4, [0.25, 0.08, 0.10, 1.0]);
+      this.dibujarRectangulo(p.x, p.y - 8, p.ancho * ratio, 4, [0.92, 0.22, 0.32, 1.0]);
+    }
+  }
+
+  _dibujarLluvia(dt) {
+    for (const g of this.gotas) {
+      g.y += g.velY * dt;
+      g.x -= 45 * dt;
+      if (g.y > this.canvas.height) {
+        g.y = -15;
+        g.x = Math.random() * this.canvas.width;
+      }
+      if (g.x < 0) g.x += this.canvas.width;
+      this.dibujarRectangulo(g.x, g.y, 1.5, g.largo, [0.45, 0.58, 0.75, 0.45]);
+    }
+  }
+
+  renderizarEscena(jugador, enemigos, proyectiles, sueloY, dt = 0.016) {
+    const gl = this.gl;
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clearColor(0.04, 0.05, 0.09, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.useProgram(this.programa);
+
+    this._dibujarFondoCallejon(sueloY, jugador.esExcomunicado);
+    this._dibujarPersonajeDetallado(jugador, true);
+
+    for (const e of enemigos) {
+      this._dibujarPersonajeDetallado(e, false);
+    }
+
+    for (const p of proyectiles) {
+      this.dibujarRectangulo(p.x, p.y, 14, 3, [1.0, 0.88, 0.25, 1.0]);
+    }
+
+    this._dibujarLluvia(dt);
+  }
+}
