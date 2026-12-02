@@ -1,0 +1,191 @@
+import { Arma } from "./models/Arma.js";
+import { ModoBerserker } from "./models/ModoBerserker.js";
+import { TiendaArmas } from "./models/TiendaArmas.js";
+import { AltaMesa } from "./models/AltaMesa.js";
+import { HotelContinental } from "./models/HotelContinental.js";
+import { Personaje } from "./models/Personaje.js";
+import { GameStateSingleton } from "./patterns/GameStateSingleton.js";
+import { MisionController } from "./controllers/MisionController.js";
+import { CombateController } from "./controllers/CombateController.js";
+import { EconomiaController } from "./controllers/EconomiaController.js";
+import { RefugioController } from "./controllers/RefugioController.js";
+import { ProgresoController } from "./controllers/ProgresoController.js";
+import { WebGLRenderer } from "./views/WebGLRenderer.js";
+
+const canvas = document.getElementById("gameCanvas");
+const hudEl = document.getElementById("hud");
+const estadoEl = document.getElementById("estadoMsg");
+
+const sueloY = 364;
+const velocidadBase = 220;
+const gravedad = 950;
+
+const pistola = new Arma("Pistola Tactica 9mm", 25, 12, 520, 2);
+const escopeta = new Arma("Escopeta de Combate", 55, 6, 280, 5);
+const berserker = new ModoBerserker(2.0, 5.0, 0.25);
+
+const jugador = new Personaje(1, "John", 90, sueloY - 44, pistola, berserker);
+const altaMesa = new AltaMesa(0, 0);
+const continental = new HotelContinental(1, "Continental Nueva York", "Nueva York", "Winston", true, true);
+const tienda = new TiendaArmas(1, "Armeria del Continental", [pistola, escopeta]);
+const estadoGlobal = new GameStateSingleton();
+
+let enemigos = [];
+
+function crearEnemigos(cantidad = 4) {
+  const lista = [];
+  for (let i = 0; i < cantidad; i++) {
+    lista.push(new Personaje(100 + i, `Sicario ${i + 1}`, 420 + i * 95, sueloY - 44, pistola, null));
+  }
+  return lista;
+}
+
+const misionCtrl = new MisionController(jugador, altaMesa, estadoGlobal);
+const combateCtrl = new CombateController(jugador, altaMesa, estadoGlobal);
+const economiaCtrl = new EconomiaController(jugador, tienda, altaMesa, estadoGlobal);
+const refugioCtrl = new RefugioController(jugador, continental, altaMesa, estadoGlobal);
+const progresoCtrl = new ProgresoController(jugador, estadoGlobal);
+const renderer = new WebGLRenderer(canvas);
+
+enemigos = crearEnemigos(4);
+misionCtrl.iniciarYCargarMision(1, enemigos);
+
+const teclas = {};
+window.addEventListener("keydown", (e) => {
+  teclas[e.key.toLowerCase()] = true;
+
+  if (e.key === " " || e.key.toLowerCase() === "j") {
+    e.preventDefault();
+    combateCtrl.dispararJugador();
+  } else if (e.key.toLowerCase() === "r") {
+    combateCtrl.recargarArma();
+  } else if (e.key.toLowerCase() === "k") {
+    combateCtrl.intentarTakedown(enemigos);
+  } else if (e.key.toLowerCase() === "e") {
+    refugioCtrl.activarHabilidadBerserker();
+  } else if (e.key.toLowerCase() === "h") {
+    refugioCtrl.usarRefugioContinental();
+  } else if (e.key.toLowerCase() === "b") {
+    economiaCtrl.comprarArmaPorIndice(1);
+  } else if (e.key.toLowerCase() === "f") {
+    economiaCtrl.pagarFavorAltaMesa(3);
+  } else if (e.key.toLowerCase() === "x") {
+    refugioCtrl.violarReglaContinental();
+  } else if (e.key.toLowerCase() === "g") {
+    progresoCtrl.guardarProgreso();
+  } else if (e.key.toLowerCase() === "l") {
+    progresoCtrl.cargarProgreso();
+  } else if (e.key.toLowerCase() === "n") {
+    enemigos = crearEnemigos(4);
+    misionCtrl.iniciarYCargarMision(estadoGlobal.misionActual + 1, enemigos);
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  teclas[e.key.toLowerCase()] = false;
+});
+
+function actualizarHUD() {
+  const arma = jugador.armaEquipada;
+  hudEl.textContent =
+    `Salud: ${Math.ceil(jugador.saludActual)}/${jugador.saludMax} | ` +
+    `Energia: ${jugador.energiaActual} | ` +
+    `Monedas: ${jugador.monedasOro} | ` +
+    `Arma: ${arma.nombre} (${arma.municionActual}/${arma.capacidadCargador}) | ` +
+    `Excomunicado: ${jugador.esExcomunicado ? "SI" : "NO"} | ` +
+    `Bajas: ${estadoGlobal.enemigosEliminados}`;
+  estadoEl.textContent = estadoGlobal.mensajeEvento;
+}
+
+let ultimoTiempo = performance.now();
+
+function bucle(ahora) {
+  const dt = Math.min(0.05, (ahora - ultimoTiempo) / 1000);
+  ultimoTiempo = ahora;
+
+  let dx = 0;
+  if (teclas["a"] || teclas["arrowleft"]) dx -= jugador.velocidad * dt;
+  if (teclas["d"] || teclas["arrowright"]) dx += jugador.velocidad * dt;
+
+  const enSuelo = jugador.y >= sueloY - jugador.alto;
+  if ((teclas["w"] || teclas["arrowup"]) && enSuelo) {
+    jugador.vy = -440;
+  }
+
+  jugador.vy += gravedad * dt;
+  jugador.mover(dx, jugador.vy * dt);
+
+  if (jugador.y > sueloY - jugador.alto) {
+    jugador.y = sueloY - jugador.alto;
+    jugador.vy = 0;
+  }
+  jugador.x = Math.max(0, Math.min(canvas.width - jugador.ancho, jugador.x));
+
+  if (jugador.habilidad) {
+    jugador.habilidad.actualizarEfecto(dt, jugador, velocidadBase);
+  }
+
+  combateCtrl.actualizar(dt, enemigos);
+  renderer.renderizarEscena(jugador, enemigos, combateCtrl.proyectiles, sueloY);
+  actualizarHUD();
+
+  requestAnimationFrame(bucle);
+}
+
+
+main.js
+
+combateCtrl.actualizar(dt, enemigos, sueloY, canvas.width);
+  renderer.renderizarEscena(jugador, enemigos, combateCtrl.proyectiles, sueloY, dt);
+  actualizarHUD();
+
+
+
+index.html
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Juego 2D WebGL 2 - Universo John Wick</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0b0d12;
+      color: #e5e7eb;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 10px;
+    }
+    canvas {
+      border: 2px solid #374151;
+      background: #0f172a;
+    }
+    .panel {
+      width: 800px;
+      font-size: 13px;
+      line-height: 1.5;
+      background: #111827;
+      padding: 10px 14px;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas" width="800" height="420"></canvas>
+  <div class="panel">
+    <div id="hud"></div>
+    <div id="estadoMsg" style="color:#38bdf8; margin-top:4px;"></div>
+    <div style="color:#9ca3af; margin-top:6px;">
+      Controles: <b>A/D o Flechas</b> mover | <b>W/Arriba</b> saltar | <b>Espacio/J</b> disparar |
+      <b>R</b> recargar | <b>K</b> takedown | <b>E</b> berserker | <b>B</b> comprar escopeta |
+      <b>F</b> pagar favor | <b>H</b> refugio Continental | <b>X</b> violar regla |
+      <b>G/L</b> guardar/cargar | <b>N</b> siguiente mision
+    </div>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
