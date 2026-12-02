@@ -1,0 +1,18 @@
+patterns/GameStateSingleton.js
+
+
+export class GameStateSingleton {
+  constructor() {
+    if (GameStateSingleton.instancia) {
+      return GameStateSingleton.instancia;
+    }
+    this.misionActual = 1;
+    this.enemigosEliminados = 0;
+    this.mensajeEvento = "Mision lista. Muévete con A/D o Flechas, dispara con J/Espacio.";
+    GameStateSingleton.instancia = this;
+  }
+
+  setMensaje(texto) {
+    this.mensajeEvento = texto;
+  }
+}
