@@ -1,0 +1,140 @@
+Diagrama de Clases:
+
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+interface ICombatiente {
+  +mover(dx: float, dy: float): void
+  +atacar(): void
+  +recibirDano(cantidad: int): void
+}
+
+interface IPersistible {
+  +guardarEstado(): string
+  +cargarEstado(datos: string): boolean
+}
+
+abstract class BaseOperaciones {
+  -idBase: int
+  -nombre: string
+  -ciudad: string
+  -esZonaNeutral: boolean
+  +otorgarRefugio(p: Personaje): boolean
+  +ofrecerServicios(): void
+}
+
+abstract class Habilidad {
+  -nombre: string
+  -cooldown: float
+  -costoEnergia: int
+  +activar(p: Personaje): void
+  +estaDisponible(): boolean
+}
+
+class Personaje {
+  -id: int
+  -nombre: string
+  -saludMax: int
+  -saludActual: int
+  -energiaActual: int
+  -nivel: int
+  -monedasOro: int
+  -esExcomunicado: boolean
+  -armaEquipada: Arma
+  +usarHabilidad(): void
+  +equiparArma(arma: Arma): void
+  +activarBerserker(): void
+  +violarReglaContinental(): void
+  +realizarTakedown(objetivo: Personaje): void
+}
+
+class Arma {
+  -nombre: string
+  -danoBase: int
+  -capacidadCargador: int
+  -municionActual: int
+  -rango: float
+  +disparar(): boolean
+  +recargar(): void
+}
+
+class TiendaArmas {
+  -idTienda: int
+  -nombre: string
+  -inventario: List<Arma>
+  +mostrarArmas(): List<Arma>
+  +venderArma(arma: Arma, personaje: Personaje): boolean
+}
+
+class AltaMesa {
+  -nivelExcomunion: int
+  -recompensaCabeza: int
+  +asignarContrato(p: Personaje): void
+  +declararExcomunicado(p: Personaje): void
+  +desplegarCazarrecompensas(): void
+}
+
+class HotelContinental {
+  -gerente: string
+  -tieneSommelier: boolean
+  -tieneSastre: boolean
+  +sanarPersonaje(p: Personaje): void
+}
+
+class ModoBerserker {
+  -multiplicadorDano: float
+  -duracionSegundos: float
+  -lifestealPorcentaje: float
+  +aumentarVelocidad(): void
+  +regenerarSalud(p: Personaje): void
+}
+
+Personaje ..|> ICombatiente
+Personaje ..|> IPersistible
+HotelContinental --|> BaseOperaciones
+ModoBerserker --|> Habilidad
+
+AltaMesa ..> Personaje : persigue
+Personaje --> Arma : equipa
+Personaje --> Habilidad : posee
+Personaje --> BaseOperaciones : interactua
+HotelContinental *-- TiendaArmas : alberga
+TiendaArmas --> Arma : vende
+
+@enduml
+
+
+
+Diagrama de Casos de Uso:
+
+
+@startuml
+left to right direction
+
+actor "Jugador" as Jugador
+actor "Alta Mesa" as AltaMesa
+actor "Hotel Continental" as Continental
+actor "Servidor de Guardado" as Servidor
+
+rectangle "Sistema: Videojuego John Wick (WebGL 2D)" {
+  usecase "Iniciar y Cargar Mision" as UC1
+  usecase "Ejecutar Combate y Takedown" as UC2
+  usecase "Gestionar Economia y Favores" as UC3
+  usecase "Usar Refugio y Habilidades" as UC4
+  usecase "Guardar Progreso" as UC5
+}
+
+Jugador --> UC1
+Jugador --> UC2
+Jugador --> UC3
+Jugador --> UC4
+Jugador --> UC5
+
+UC1 --> AltaMesa : asigna contrato
+UC2 --> AltaMesa : persigue / excomulga
+UC3 --> Continental : valida monedas / favores
+UC4 --> Continental : refugio y servicios
+UC5 --> Servidor : persiste partida
+
+@enduml
